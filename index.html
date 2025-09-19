@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Random Scripture</title>
+  <meta name="description" content="A warm page that speaks a random Bible verse each time you visit." />
+  <style>
+    :root { --bg:#f8f3ea; --ink:#2b2118; --accent:#a86b3d; --paper:#fffaf1; --highlight:#ffefb8; --shadow:rgba(0,0,0,.18); }
+    *{box-sizing:border-box}
+    html,body{margin:0;background:var(--bg);color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial}
+    header{position:sticky;top:0;z-index:5;background:linear-gradient(180deg,#fff,#fbf6ee);border-bottom:1px solid #eadfcd;padding:12px 16px;display:flex;align-items:center;justify-content:space-between}
+    header h1{margin:0;font-size:18px;color:var(--accent);letter-spacing:.3px}
+    main{min-height:calc(100dvh - 56px);display:grid;place-items:center;padding:18px}
+    .card{width:min(900px,92vw);background:var(--paper);border-radius:14px;box-shadow:0 20px 48px var(--shadow),inset 0 0 0 1px #eadfcd;padding:clamp(18px,3vw,32px);display:grid;gap:12px}
+    .ref{color:var(--accent);font-weight:600}
+    .text{font-size:clamp(18px,2.8vw,24px);line-height:1.6;background:var(--highlight);padding:10px 12px;border-radius:10px}
+    .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+    button{border:1px solid #e5d6c2;background:#fff;padding:10px 12px;border-radius:10px;font-size:14px;box-shadow:0 1px 0 #f5ece0 inset;color:var(--ink)}
+    button:hover{background:#fff7ea;cursor:pointer}
+    footer{text-align:center;color:#8b7663;font-size:12px;padding:12px}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Random Scripture</h1>
+    <div class="row">
+      <button id="againBtn">⟳ Another verse</button>
+      <button id="speakBtn">🔊 Replay</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="card">
+      <div class="ref" id="ref"></div>
+      <div class="text" id="text"></div>
+      <small>Every visit speaks a fresh verse. Tap “Another verse” for a new one, or “Replay.”</small>
+    </div>
+  </main>
+  <footer>Warm theme • Random every visit • Public-domain KJV sample (swap with your 500 later)</footer>
+
+  <script>
+    async function loadDB(){ const r = await fetch('data/kjv_sample.json', {cache:'no-store'}); return r.json(); }
+    function allRefs(db){ const out=[]; for(const b in db){ for(const ch in db[b]){ for(const v in db[b][ch]) out.push({book:b,chapter:ch,verse:v,text:db[b][ch][v]}); } } return out; }
+    function refStr(r){ return `${r.book} ${r.chapter}:${r.verse}`; }
+
+    function chooseSoftFemaleVoice(voices){
+      // Try common female English voices by name (platform-dependent)
+      const preferred = [
+        'Samantha','Victoria','Serena','Karen','Tessa','Moira','Allison','Google UK English Female','Google US English','Microsoft Aria','Microsoft Jenny','Microsoft Zira'
+      ];
+      const enVoices = voices.filter(v => /en(-|_|\b)/i.test(v.lang));
+      for (const name of preferred){
+        const match = enVoices.find(v => (v.name||'').toLowerCase().includes(name.toLowerCase()));
+        if (match) return match;
+      }
+      // Fallback: first English female-ish by name
+      const fem = enVoices.find(v => /female|woman|aria|jenny|zira/i.test(v.name));
+      return fem || enVoices[0] || voices[0] || null;
+    }
+
+    let current=null, list=null, chosenVoice=null;
+    function speak(text){
+      if(!('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 0.97; u.pitch = 1.05; u.volume = 1;
+      if (chosenVoice) u.voice = chosenVoice;
+      window.speechSynthesis.speak(u);
+    }
+
+    function setContent(r){
+      document.getElementById('ref').textContent = refStr(r);
+      document.getElementById('text').textContent = r.text;
+      current = r;
+      // small delay lets the layout paint before speaking
+      setTimeout(()=>speak(r.text), 200);
+    }
+
+    function pickRandom(a){ return a[Math.floor(Math.random()*a.length)]; }
+
+    async function roll(){
+      if(!list){ const db = await loadDB(); list = allRefs(db); }
+      setContent(pickRandom(list));
+      history.replaceState(null,'','#'); // keep URL clean
+    }
+
+    async function init(){
+      // Wait for voices to load (some browsers fire asynchronously)
+      function ensureVoices(){
+        const voices = speechSynthesis.getVoices();
+        if(voices && voices.length){ chosenVoice = chooseSoftFemaleVoice(voices); }
+      }
+      ensureVoices();
+      window.speechSynthesis.onvoiceschanged = ensureVoices;
+
+      await roll();
+      document.getElementById('againBtn').addEventListener('click', roll);
+      document.getElementById('speakBtn').addEventListener('click', () => speak(document.getElementById('text').textContent));
+
+      // New verse when navigating back/forward to keep it feeling fresh
+      window.addEventListener('pageshow', (e)=>{ if(e.persisted) roll(); });
+      document.addEventListener('visibilitychange', ()=>{
+        if(document.visibilityState==='visible' && performance.getEntriesByType('navigation')[0]?.type==='back_forward'){ roll(); }
+      });
+    }
+    init();
+  </script>
+</body>
+</html>
